@@ -354,10 +354,12 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
     }
   };
 
-  // A batch gathers updates submitted in the same tick (insertMany fans
-  // out this way) under one guard read and one file rewrite, applied in
-  // submission order. Sequential awaits always land in separate batches,
-  // and every op in a batch shares its fate: all resolve or all reject.
+  // A batch gathers updates submitted before it starts running: in the
+  // same tick (insertMany fans out this way) or while an earlier write is
+  // still in flight. It does one guard read and one file rewrite, applied
+  // in submission order. Sequential awaits always land in separate
+  // batches, and every op in a batch shares its fate: all resolve or all
+  // reject.
   let openBatch: Array<{
     update: (items: Map<ID, T>) => boolean;
     resolve: () => void;
@@ -374,47 +376,47 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
       }
       const batch = [{ update, resolve, reject }];
       openBatch = batch;
-      queueMicrotask(() => {
+      const run = async (): Promise<void> => {
+        // Closing at start, not at the end of the tick, lets ops that
+        // queue behind an in-flight write share the next rewrite.
         openBatch = null;
-        const run = async (): Promise<void> => {
-          const fail = (error: unknown) => batch.forEach((op) => op.reject(error));
-          let current: T[];
-          let previous: Uint8Array | null = null;
-          try {
-            current = (await readItemsInternal((raw) => { previous = raw; })).items;
-          } catch (error) {
-            fail(new Error(
-              `Failed to read ${filename}: refusing to write to prevent data loss.`,
-              { cause: error }
-            ));
-            return;
+        const fail = (error: unknown) => batch.forEach((op) => op.reject(error));
+        let current: T[];
+        let previous: Uint8Array | null = null;
+        try {
+          current = (await readItemsInternal((raw) => { previous = raw; })).items;
+        } catch (error) {
+          fail(new Error(
+            `Failed to read ${filename}: refusing to write to prevent data loss.`,
+            { cause: error }
+          ));
+          return;
+        }
+        // One map per batch keeps k ops at O(n + k), not O(n * k).
+        const working = new Map(current.map((item) => [item.id, item]));
+        let dirty = false;
+        try {
+          for (const op of batch) {
+            if (op.update(working)) dirty = true;
           }
-          // One map per batch keeps k ops at O(n + k), not O(n * k).
-          const working = new Map(current.map((item) => [item.id, item]));
-          let dirty = false;
-          try {
-            for (const op of batch) {
-              if (op.update(working)) dirty = true;
-            }
-          } catch (error) {
-            fail(error);
-            return;
-          }
-          if (!dirty) {
-            batch.forEach((op) => op.resolve());
-            return;
-          }
-          try {
-            await writeItems([...working.values()], previous);
-          } catch (error) {
-            fail(error);
-            return;
-          }
+        } catch (error) {
+          fail(error);
+          return;
+        }
+        if (!dirty) {
           batch.forEach((op) => op.resolve());
-        };
-        const pending = writeQueue.then(run, run);
-        writeQueue = pending.catch(() => {});
-      });
+          return;
+        }
+        try {
+          await writeItems([...working.values()], previous);
+        } catch (error) {
+          fail(error);
+          return;
+        }
+        batch.forEach((op) => op.resolve());
+      };
+      const pending = writeQueue.then(run, run);
+      writeQueue = pending.catch(() => {});
     });
   };
 

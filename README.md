@@ -181,7 +181,7 @@ Why this shape: the vault password is the only secret the user must remember, an
 ## Behavior worth knowing
 
 - **Atomic writes.** Each write goes to a temp file, then renames over the original. A crash mid-write leaves the previous version intact.
-- **Serialized writes.** Concurrent writes run in order through a queue, so they cannot interleave read-modify-write and drop updates. Writes submitted in the same tick (an `insertMany` burst) share one file rewrite, applied in order. Empty writes (`insert([])`, removing ids that are not there) skip the rewrite entirely.
+- **Serialized writes.** Concurrent writes run in order through a queue, so they cannot interleave read-modify-write and drop updates. Writes submitted in the same tick (an `insertMany` burst), or while an earlier write is still running, share one file rewrite, applied in order. Empty writes (`insert([])`, removing ids that are not there) skip the rewrite entirely.
 - **One process per file.** The queue lives in memory, so two processes writing the same file can interleave and lose updates. If your app can launch twice, enforce single-instance (Tauri has a plugin for that).
 - **Missing files start empty.** A corrupt plaintext file reads as empty with a loud console warning, but writes to it are refused until the file is fixed or removed. Encrypted files fail loudly instead of guessing.
 - **Flat filenames only.** No paths, no `..`, no reserved device names (`CON`, `NUL`, ...). One file per collection, in one base directory.

@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.1.0]: Faster writes
+
+### Changed
+- **Writes that queue behind a running write share one rewrite** (`src/index.ts`). A batch used to close at the end of its tick, so every op that arrived while a write was in flight got its own full rewrite, one after another. A batch now stays open until it starts running, so those ops share the next guard read and rewrite, applied in submission order. With fs calls simulated at 2 ms + 10 ms per MB, 40 single-item writes arriving 1 ms apart on a 5000-item store went from 40 rewrites (2.4 s to drain) to 3 (0.16 s). Sequential awaits still get one rewrite each. Every op in a batch still shares its fate, so a failed write now rejects all the ops that queued behind the previous write, not only those from one tick.
+
+### Tests
+- Ops queued behind a held write land in one rewrite, in order (`test/hardening.test.ts`).
+
 ## [4.0.0]: SignalDB core 2.x
 
 ### Breaking
