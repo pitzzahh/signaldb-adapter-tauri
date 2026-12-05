@@ -96,6 +96,31 @@ test('large payloads encode as one standard base64 string', async () => {
   expect(await decrypt(payload)).toEqual(data);
 });
 
+test('native and fallback base64 read each other\'s payloads', async () => {
+  const proto = Uint8Array.prototype as unknown as { toBase64?: unknown };
+  const ctor = Uint8Array as unknown as { fromBase64?: unknown };
+  // Bun has the native methods, so hiding them runs the fallback.
+  expect(typeof proto.toBase64).toBe('function');
+  const native = { toBase64: proto.toBase64, fromBase64: ctor.fromBase64 };
+  const { encrypt, decrypt } = createEncryption('test-passphrase-12345');
+  const data = Array.from({ length: 3000 }, (_, i) => ({ id: String(i), text: 'x'.repeat(i % 50) }));
+
+  const fromNative = await encrypt(data);
+  let fromFallback = '';
+  proto.toBase64 = undefined;
+  ctor.fromBase64 = undefined;
+  try {
+    fromFallback = await encrypt(data);
+    expect(fromFallback.slice(fromFallback.indexOf(':') + 1, -2)).not.toContain('=');
+    expect(await decrypt(fromNative)).toEqual(data);
+    await expect(decrypt('v1:!!!')).rejects.toThrow('Invalid encrypted payload');
+  } finally {
+    proto.toBase64 = native.toBase64;
+    ctor.fromBase64 = native.fromBase64;
+  }
+  expect(await decrypt(fromFallback)).toEqual(data);
+});
+
 // ─── Tampering detection ─────────────────────────────────────────────────
 
 test('decrypt throws on tampered data', async () => {
@@ -151,7 +176,7 @@ test('decrypt throws on plain base64 without version', async () => {
 test('decrypt throws on versioned payload with invalid base64', async () => {
   const { decrypt } = createEncryption('test-passphrase');
 
-  // Valid prefix, version, and shape, but '!!!' is not base64: atob throws.
+  // Valid prefix, version, and shape, but '!!!' is not base64: decoding throws.
   await expect(decrypt('v1:!!!')).rejects.toThrow(
     'Invalid encrypted payload',
   );
