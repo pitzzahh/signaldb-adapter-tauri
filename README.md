@@ -6,7 +6,7 @@
 
 Filesystem persistence for [SignalDB](https://github.com/maxnowack/signaldb) in Tauri apps. One file per collection, with optional AES-256-GCM encryption.
 
-6.58 KB minified (adapter only, 2.58 KB for encryption). Zero runtime dependencies.
+6.61 KB minified (adapter only, 2.87 KB for encryption). Zero runtime dependencies.
 
 ## Install
 
@@ -181,7 +181,7 @@ Why this shape: the vault password is the only secret the user must remember, an
 ## Behavior worth knowing
 
 - **Atomic writes.** Each write goes to a temp file, then renames over the original. A crash mid-write leaves the previous version intact.
-- **Serialized writes.** Concurrent writes run in order through a queue, so they cannot interleave read-modify-write and drop updates. Writes submitted in the same tick (an `insertMany` burst) share one file rewrite, applied in order. Empty writes (`insert([])`, removing ids that are not there) skip the rewrite entirely.
+- **Serialized writes.** Concurrent writes run in order through a queue, so they cannot interleave read-modify-write and drop updates. Writes submitted in the same tick (an `insertMany` burst), or while an earlier write is still running, share one file rewrite, applied in order. Empty writes (`insert([])`, removing ids that are not there) skip the rewrite entirely.
 - **One process per file.** The queue lives in memory, so two processes writing the same file can interleave and lose updates. If your app can launch twice, enforce single-instance (Tauri has a plugin for that).
 - **Missing files start empty.** A corrupt plaintext file reads as empty with a loud console warning, but writes to it are refused until the file is fixed or removed. Encrypted files fail loudly instead of guessing.
 - **Flat filenames only.** No paths, no `..`, no reserved device names (`CON`, `NUL`, ...). One file per collection, in one base directory.
@@ -203,7 +203,7 @@ Why this shape: the vault password is the only secret the user must remember, an
 | `base_dir` | `BaseDirectory` | `AppLocalData` | Tauri base directory for file storage |
 | `encrypt` | `(data: T[]) => Promise<string>` | `undefined` | Custom encryption function (requires `decrypt`) |
 | `decrypt` | `(encrypted: string) => Promise<T[]>` | `undefined` | Custom decryption function (requires `encrypt`). With a custom pair, the read after each write decrypts the file unless `jsonCodec` is set; `createEncryption` always skips it. |
-| `jsonCodec` | `boolean` | `true` for `createEncryption`, else `false` | Promise that `decrypt(encrypt(x))` equals `JSON.parse(JSON.stringify(x))`. The read after each write then parses the written JSON instead of decrypting, and reads clone by JSON parse. Leave unset if your codec revives `Date`s or other non-JSON types. |
+| `jsonCodec` | `boolean` | `true` for `createEncryption`, else `false` | Promise that `decrypt(encrypt(x))` equals `JSON.parse(JSON.stringify(x))`. The read after each write then reuses the written items instead of decrypting, and reads clone by JSON parse. Leave unset if your codec revives `Date`s or other non-JSON types. |
 | `security` | `Partial<SecurityOptions>` | `{}` | Security configuration options |
 
 ```typescript

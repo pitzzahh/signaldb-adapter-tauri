@@ -192,6 +192,38 @@ test('Sequential awaits stay in separate batches', async () => {
   expect(temp_writes.length).toBe(3);
 });
 
+test('Writes queued behind an in-flight write share the next rewrite', async () => {
+  const adapter = createAdapter<TestData>('queued.json');
+  await adapter.setup();
+
+  // Hold the first rewrite's temp write open until the later ops queue.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  mock_write_file.mockClear();
+  mock_write_file.mockImplementationOnce(async (filename: string, data: Uint8Array, options?: { baseDir?: BaseDirectory }) => {
+    await gate;
+    mock_file_system.set(`${options?.baseDir || BaseDirectory.AppLocalData}/${filename}`, data);
+  });
+  const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  const first = adapter.insert([{ id: 'a', name: 'first', value: 1 }]);
+  await nextTick();
+  const second = adapter.insert([{ id: 'b', name: 'second', value: 2 }]);
+  await nextTick();
+  const third = adapter.replace([{ id: 'a', name: 'first-v2', value: 10 }]);
+  release();
+  await Promise.all([first, second, third]);
+
+  expect(await adapter.readAll()).toEqual([
+    { id: 'a', name: 'first-v2', value: 10 },
+    { id: 'b', name: 'second', value: 2 },
+  ]);
+  const temp_writes = mock_write_file.mock.calls.filter(([name]) =>
+    (name as string).includes('.tmp.')
+  );
+  expect(temp_writes.length).toBe(2);
+});
+
 test('A failing batch rejects every op with the same error', async () => {
   const adapter = createAdapter<TestData>('batch-fail.json', {
     encrypt: async () => { throw new Error('boom'); },
@@ -683,6 +715,29 @@ test('Cached writes read back the same as a fresh instance', async () => {
     await adapter.insert([{ id: '2', fn: () => 1 }]);
     expect(await adapter.readAll()).toEqual(await fresh());
     expect((await fresh())[1]).toEqual({ id: '2' });
+  }
+});
+
+test('The next write reuses the last write instead of parsing it again', async () => {
+  for (const codec of [undefined, createEncryption('long-enough-passphrase')]) {
+    const adapter = createAdapter<TestData>(codec ? 'snap-own-enc.json' : 'snap-own.json', codec);
+    await adapter.setup();
+    const first = [{ id: '1', name: 'a', value: 1 }];
+    await adapter.insert(first);
+
+    const stored = JSON.stringify(first);
+    const parse = spyOn(JSON, 'parse');
+    try {
+      await adapter.insert([{ id: '2', name: 'b', value: 2 }]);
+      // Neither the file's JSON nor its decrypted plaintext was parsed.
+      expect(parse.mock.calls.some(([text]) => text === stored)).toBe(false);
+    } finally {
+      parse.mockRestore();
+    }
+    expect(await adapter.readAll()).toEqual([
+      { id: '1', name: 'a', value: 1 },
+      { id: '2', name: 'b', value: 2 },
+    ]);
   }
 });
 

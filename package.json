@@ -1,7 +1,7 @@
 {
   "name": "@pitzzahh/signaldb-adapter-tauri",
-  "version": "4.0.0",
-  "description": "A SignalDB persistence adapter for Tauri apps with optional encryption support",
+  "version": "4.1.0",
+  "description": "A SignalDB storage adapter for Tauri v2 apps with optional AES-256-GCM encryption",
   "module": "dist/index.js",
   "type": "module",
   "sideEffects": false,

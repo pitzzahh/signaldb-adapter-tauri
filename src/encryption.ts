@@ -26,6 +26,12 @@ const VERSION_PREFIX = 'v';
 
 // ─── Internal helpers ───────────────────────────────────────────────────
 
+// Native base64 (Baseline 2025) is ~20x faster than the btoa/atob paths
+// below, which stay for webviews without it (older WebKitGTK and macOS).
+const NativeBase64 = Uint8Array as unknown as {
+  fromBase64?: (text: string) => Uint8Array<ArrayBuffer>;
+};
+
 /**
  * Derive an AES-256-GCM key from key material using PBKDF2.
  */
@@ -70,6 +76,7 @@ function parseVersionedPayload(raw: string): EncryptedPayload | null {
   if (base64.length === 0) return null;
 
   try {
+    if (NativeBase64.fromBase64) return { version, payload: NativeBase64.fromBase64(base64) };
     const binary = atob(base64);
     const payload = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {
@@ -83,18 +90,21 @@ function parseVersionedPayload(raw: string): EncryptedPayload | null {
 
 /**
  * Encode a binary payload into the versioned string format.
- * fromCharCode.apply, not a ...spread: spreading a typed array goes through
- * its iterator and is ~6x slower. CHUNK is a multiple of 3, so per-chunk
- * btoa pads only the last chunk and the output equals one btoa call.
+ * Fallback: fromCharCode.apply, not a ...spread: spreading a typed array goes
+ * through its iterator and is ~6x slower. CHUNK is a multiple of 3, so
+ * per-chunk btoa pads only the last chunk and the output equals one btoa call.
  */
 function encodeVersionedPayload(version: number, payload: Uint8Array): string {
+  const prefix = `${VERSION_PREFIX}${version}${VERSION_SEPARATOR}`;
+  const toBase64 = (payload as { toBase64?: () => string }).toBase64;
+  if (toBase64) return prefix + toBase64.call(payload);
   const CHUNK = 0x3000;
   const parts: string[] = [];
   for (let i = 0; i < payload.byteLength; i += CHUNK) {
     const sub = payload.subarray(i, i + CHUNK) as unknown as number[];
     parts.push(btoa(String.fromCharCode.apply(null, sub)));
   }
-  return `${VERSION_PREFIX}${version}${VERSION_SEPARATOR}${parts.join('')}`;
+  return prefix + parts.join('');
 }
 
 // ─── Public API ─────────────────────────────────────────────────────────
