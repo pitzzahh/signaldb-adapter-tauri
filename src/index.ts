@@ -132,14 +132,13 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
   };
   let snapshot: Snapshot | null = null;
   const emptySnapshot = (): Snapshot => ({ text: '', items: [], indexes: new Map() });
-  // createEncryption's pair decodes to exactly the JSON round trip, so its
-  // writes are remembered as plaintext JSON and parsed only when the next
-  // read finds the same bytes: that read skips PBKDF2. Plain stores parse
-  // their file anyway, and other codecs may change data on the way
-  // through, so their writes are simply decoded on the next read.
+  // Plain stores and createEncryption's pair decode to exactly the JSON
+  // round trip, so a write keeps the items it wrote as the snapshot and
+  // the next read of the same bytes skips decrypt and parse. Other codecs
+  // may change data on the way through, so their writes are decoded on
+  // the next read.
   const jsonCodec = !options?.encrypt || (options.jsonCodec ??
     (isJsonCodec(options.encrypt) && isJsonCodec(options.decrypt)));
-  let written: { text: string; json: string } | null = null;
   // Backup names known to this instance (newest first). Seeded once from
   // the directory so per-write pruning needs no readDir scan.
   let knownBackups: string[] | null = null;
@@ -170,17 +169,6 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
 
       const text_content = decoder.decode(contents);
       if (text_content.length === 0 || !/\S/.test(text_content)) return emptySnapshot();
-      if (written?.text === text_content) {
-        const { json } = written;
-        written = null;
-        try {
-          const items = JSON.parse(json);
-          validate(items, 'Data failed validation');
-          snapshot = { text: text_content, items, json, indexes: new Map() };
-        } catch {
-          // Fall through and decode the file, which reports the real error.
-        }
-      }
       if (snapshot?.text === text_content) return snapshot;
 
       let decrypted_data: T[];
@@ -262,7 +250,6 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
     // The file is about to change; let the old decoded copy go before the
     // new one is serialized, so peak memory stays near one copy.
     snapshot = null;
-    written = null;
     if (security.createBackups && previous) {
       const backup_filename = createBackupFilename(filename);
       try {
@@ -337,8 +324,20 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
         newPathBaseDir: base_dir
       });
 
-      if (options?.encrypt && jsonCodec) {
-        written = { text: data_to_save, json: JSON.stringify(items) };
+      // items are private JSON round trips (see upsert): what decoding
+      // these bytes returns, so the next read can skip decrypt and parse.
+      if (jsonCodec) {
+        try {
+          validate(items, 'Data failed validation');
+          snapshot = {
+            text: data_to_save,
+            items,
+            json: options?.encrypt ? undefined : data_to_save,
+            indexes: new Map(),
+          };
+        } catch {
+          // No snapshot: the next read decodes the file and reports it.
+        }
       }
 
     } catch (writeError) {
@@ -420,14 +419,18 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
     });
   };
 
-  // Map.set keeps an existing id in place and appends a new one.
   // JSON-codec items are JSON-safe, so a JSON round trip is a faithful
   // and much cheaper clone than structuredClone.
   const clone = (items: T[]): T[] =>
     jsonCodec ? JSON.parse(JSON.stringify(items)) : structuredClone(items);
 
+  // Map.set keeps an existing id in place and appends a new one. JSON
+  // codecs store each incoming item's round trip, not the caller's object,
+  // so the written items can become the next snapshot.
   const upsert = (items: Map<ID, T>, incoming: T[]): boolean => {
-    for (const item of incoming) items.set(item.id, item);
+    for (const item of incoming) {
+      items.set(item.id, jsonCodec ? JSON.parse(JSON.stringify(item)) : item);
+    }
     return incoming.length > 0;
   };
 

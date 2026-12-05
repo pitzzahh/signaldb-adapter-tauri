@@ -718,6 +718,29 @@ test('Cached writes read back the same as a fresh instance', async () => {
   }
 });
 
+test('The next write reuses the last write instead of parsing it again', async () => {
+  for (const codec of [undefined, createEncryption('long-enough-passphrase')]) {
+    const adapter = createAdapter<TestData>(codec ? 'snap-own-enc.json' : 'snap-own.json', codec);
+    await adapter.setup();
+    const first = [{ id: '1', name: 'a', value: 1 }];
+    await adapter.insert(first);
+
+    const stored = JSON.stringify(first);
+    const parse = spyOn(JSON, 'parse');
+    try {
+      await adapter.insert([{ id: '2', name: 'b', value: 2 }]);
+      // Neither the file's JSON nor its decrypted plaintext was parsed.
+      expect(parse.mock.calls.some(([text]) => text === stored)).toBe(false);
+    } finally {
+      parse.mockRestore();
+    }
+    expect(await adapter.readAll()).toEqual([
+      { id: '1', name: 'a', value: 1 },
+      { id: '2', name: 'b', value: 2 },
+    ]);
+  }
+});
+
 test('A custom codec is decoded after each write, not cached from the input', async () => {
   const codec = countingCodec();
   // Revives a field on the way out, so decrypt(encrypt(x)) differs from x.

@@ -4,9 +4,11 @@
 
 ### Changed
 - **Writes that queue behind a running write share one rewrite** (`src/index.ts`). A batch used to close at the end of its tick, so every op that arrived while a write was in flight got its own full rewrite, one after another. A batch now stays open until it starts running, so those ops share the next guard read and rewrite, applied in submission order. With fs calls simulated at 2 ms + 10 ms per MB, 40 single-item writes arriving 1 ms apart on a 5000-item store went from 40 rewrites (2.4 s to drain) to 3 (0.16 s). Sequential awaits still get one rewrite each. Every op in a batch still shares its fate, so a failed write now rejects all the ops that queued behind the previous write, not only those from one tick.
+- **A write's own items become the next snapshot** (`src/index.ts`). Plain stores used to parse their whole file again on every write's guard read, and `createEncryption` stores serialized every write twice, the second time to remember its plaintext JSON. Each write now keeps the items it wrote as the snapshot, with incoming items stored as their JSON round trip, so a guard read that finds the same bytes skips decrypt and parse. Remembering the plaintext JSON only paid off while that read derived a key, which the per-salt key cache already avoids. Processing time per sequential write on a 5000-item (1.1 MB) store: 15.6 → 9.2 ms plain, 32.4 → 25.2 ms with `createEncryption`. A custom `dataValidator` now runs when a write lands instead of on the next read; a write it rejects still makes the next read fail. An item JSON cannot hold (a `BigInt`) now fails its batch with the raw `TypeError` on encrypted JSON-codec stores too, instead of `Failed to encrypt data for <file>`.
 
 ### Tests
 - Ops queued behind a held write land in one rewrite, in order (`test/hardening.test.ts`).
+- The write after a write parses neither the file nor its plaintext JSON, plain or encrypted (`test/hardening.test.ts`).
 
 ## [4.0.0]: SignalDB core 2.x
 

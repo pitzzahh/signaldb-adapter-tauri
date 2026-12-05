@@ -31,7 +31,7 @@ export interface AdapterOptions<T> {
   /**
    * Set true when `decrypt(encrypt(x))` always equals `JSON.parse(JSON.stringify(x))`,
    * e.g. encrypt is `seal(JSON.stringify(data))` and decrypt is `JSON.parse(open(text))`.
-   * The read after each write then parses the written JSON instead of decrypting.
+   * The read after each write then reuses the written items instead of decrypting.
    * Defaults to true for `createEncryption`, false for other custom pairs.
    */
   jsonCodec?: boolean;
