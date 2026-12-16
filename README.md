@@ -76,13 +76,13 @@ Tauri v2 denies fs access by default, so allow it in a capability file such as `
     "fs:allow-read-dir",
     {
       "identifier": "fs:scope",
-      "allow": ["$APPLOCALDATA/*"]
+      "allow": ["$APPLOCALDATA", "$APPLOCALDATA/*"]
     }
   ]
 }
 ```
 
-Without these, every read and write fails with a permission error. Keep the scope tight (`$APPLOCALDATA/*`) so the adapter can only touch its own directory. Check the [fs plugin docs](https://tauri.app/plugin/file-system/) if permission names changed since this was written.
+Without these, every read and write fails with a permission error. Keep the scope tight so the adapter can only touch its own directory: `$APPLOCALDATA/*` covers the data files, and the bare `$APPLOCALDATA` lets backup pruning list the folder (`readDir` on the folder itself does not match `/*`). Check the [fs plugin docs](https://tauri.app/plugin/file-system/) if permission names changed since this was written.
 
 ## Encryption
 
@@ -247,11 +247,11 @@ Returns `{ encrypt, decrypt }`, drop-in compatible with the adapter options abov
 
 | Platform | Default location |
 |----------|------------------|
-| Linux | `~/.local/share/[app-name]/` |
-| Windows | `%APPDATA%/[app-name]/` |
-| macOS | `~/Library/Application Support/[app-name]/` |
+| Linux | `~/.local/share/[identifier]/` |
+| Windows | `%LOCALAPPDATA%/[identifier]/` |
+| macOS | `~/Library/Application Support/[identifier]/` |
 
-Pass `base_dir: BaseDirectory.AppConfig` (or another `BaseDirectory`) to store elsewhere.
+`[identifier]` is the `identifier` in `tauri.conf.json`. Pass `base_dir: BaseDirectory.AppConfig` (or another `BaseDirectory`) to store elsewhere.
 
 ## Security model
 
