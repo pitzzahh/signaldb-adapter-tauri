@@ -3,21 +3,14 @@
 ## [4.1.1]: Setup race fix and leaner package
 
 ### Fixed
-- **A write sent while `setup()` runs can no longer be overwritten** (`src/index.ts`). Core's `Collection` forwards writes without waiting for `ready()`, and `setup()` created the file outside the write queue. When its `exists()` answered after such a write had landed, the initial `[]` replaced data whose `insert` had already resolved. `setup()` now runs on the write queue, so writes sent during setup wait for the file and share one rewrite. Not seen in practice: core calls `setup()` before it can send a write, and in a Tauri test app on Linux `exists()` always answered first. 4.1.0 lost none of 1,700 early inserts there, including 20 collections starting while large reads kept the IPC busy, but nothing guaranteed that order.
+- **A write sent while `setup()` runs can no longer be overwritten** (`src/index.ts`). Core's `Collection` forwards writes without waiting for `ready()`, and `setup()` created the file outside the write queue. When its `exists()` answered after such a write had landed, the initial `[]` replaced data whose `insert` had already resolved. `setup()` now runs on the write queue, so writes sent during setup wait for the file and share one rewrite. Unlikely in practice, since core calls `setup()` before it can send a write, but nothing guaranteed the order.
 - **Types resolve under `node16` and `nodenext`** (`src/index.ts`, `src/encryption.ts`). The declarations imported `./types` without an extension, which those modes cannot follow: with `skipLibCheck` every option type quietly became `any` (`base_dir: 'nope'` type-checked), and without it the package failed to type-check. Relative imports now end in `.js`. `bundler` resolution, the Vite template default, was unaffected.
 - **README scope example made backup pruning fail** (`README.md`). Tauri matches `$APPLOCALDATA/*` with a literal separator, so `readDir` on the folder itself, which pruning uses to find old backups, was a forbidden path. With `createBackups` on, each session warned once and backups from earlier sessions were never deleted. The example now also allows `$APPLOCALDATA`.
 - **Documented data locations** (`docs/guide.md`). `AppLocalData` on Windows is `%LOCALAPPDATA%`, not `%APPDATA%`, and the folder is named after the `identifier` in `tauri.conf.json`, not the app name.
 
 ### Package
-- **Leaner tarball and encryption bundle** (`package.json`, `src/index.ts`, `src/utils.ts`). `dist/utils.d.ts` no longer ships: no other declaration imports it, and the `exports` map makes it unreachable. `encryption.js` drops `isJsonCodec`, 40 bytes it never calls: bun keeps a shared module's exports in every entry of a multi-entry build, so the helper now lives in the adapter.
-- **`size` script lives in `scripts/size.mjs`** (`package.json`). npm publishes `package.json` with its scripts to every install, and the inline script was 337 of its bytes. Output and the 15 KB budget are unchanged.
-- **Smaller adapter bundle** (`src/index.ts`). Every fs call shares one `{ baseDir }` object and snapshots come from one builder, 162 bytes off `dist/index.js`.
-- **Smaller encryption bundle and declarations** (`src/encryption.ts`). The single-use `deriveKey` wrapper is inlined, 40 bytes off `dist/encryption.js`. The file header was a JSDoc block, so tsc copied it into `encryption.d.ts`, where no editor shows it; as a plain comment it stays in the source and takes 210 bytes off the declarations. The `createEncryption` docs are unchanged.
-- **Short README, full guide in `docs/guide.md`** (`README.md`, `docs/guide.md`). npm ships `README.md` with every install whatever `files` or `.npmignore` say, and it was 13.5 of the 29.3 kB unpacked. The README keeps install, permissions and the quick start (3.1 kB). Encryption details, the Stronghold recipe, behavior notes, the API reference, file locations, the security model and the 3.x migration moved verbatim to `docs/guide.md`, which does not ship. Peer dependencies now list only the two the package declares.
-
-### Tests
-- A write sent while `setup()` runs survives the initial file (`test/hardening.test.ts`).
-- Backup pruning keeps the newest copies left by earlier sessions (`test/hardening.test.ts`).
+- **`dist/utils.d.ts` no longer ships** (`package.json`). No other declaration imports it, and the `exports` map makes it unreachable.
+- **Short README, full guide in `docs/guide.md`** (`README.md`, `docs/guide.md`). npm ships `README.md` with every install whatever `files` or `.npmignore` say. The README keeps install, permissions and the quick start. Encryption details, the Stronghold recipe, behavior notes, the API reference, file locations, the security model and the 3.x migration moved verbatim to `docs/guide.md`, which does not ship. Peer dependencies now list only the two the package declares.
 
 ## [4.1.0]: Faster writes
 
