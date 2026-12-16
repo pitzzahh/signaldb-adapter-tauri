@@ -10,6 +10,7 @@
 
 ### Package
 - **Leaner tarball and encryption bundle** (`package.json`, `src/index.ts`, `src/utils.ts`). `dist/utils.d.ts` no longer ships: no other declaration imports it, and the `exports` map makes it unreachable. `encryption.js` drops `isJsonCodec`, 40 bytes it never calls: bun keeps a shared module's exports in every entry of a multi-entry build, so the helper now lives in the adapter.
+- **`size` script lives in `scripts/size.mjs`** (`package.json`). npm publishes `package.json` with its scripts to every install, and the inline script was 337 of its bytes. Output and the 15 KB budget are unchanged.
 
 ### Tests
 - A write sent while `setup()` runs survives the initial file (`test/hardening.test.ts`).

@@ -8,7 +8,7 @@
   "scripts": {
     "build": "rm -rf dist && bun build src/index.ts src/encryption.ts --outdir dist --target browser --minify --external @signaldb/core --external @tauri-apps/plugin-fs && tsc --declaration --emitDeclarationOnly --outDir dist",
     "typecheck": "tsc --noEmit",
-    "size": "bun run build && node -e \"const fs=require('fs');const z=require('zlib');for(const f of ['dist/index.js','dist/encryption.js']){const b=fs.statSync(f).size;const g=z.gzipSync(fs.readFileSync(f)).length;console.log(f+': '+b+' B, gzip: '+g+' B');if(b>15360){console.error('Bundle too large: '+f+' '+b+' B > 15360 B');process.exit(1)}}\"",
+    "size": "bun run build && node scripts/size.mjs",
     "test": "bun test test/",
     "test:watch": "bun test --watch test/",
     "test:coverage": "bun test --coverage test/",
