@@ -13,8 +13,8 @@ import {
   remove,
   rename
 } from '@tauri-apps/plugin-fs';
-import type { SecurityOptions, AdapterOptions } from './types';
-import { eMsg, encoder, decoder, JSON_CODEC } from './utils';
+import type { SecurityOptions, AdapterOptions } from './types.js';
+import { eMsg, encoder, decoder, JSON_CODEC } from './utils.js';
 
 /** Present-but-unreadable file: reads map it to empty, writes refuse it. */
 class CorruptDataError extends Error {
@@ -518,4 +518,4 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
   });
 }
 
-export type { EncryptedPayload, SecurityOptions, AdapterOptions, EncryptionOptions } from './types';
+export type { EncryptedPayload, SecurityOptions, AdapterOptions, EncryptionOptions } from './types.js';

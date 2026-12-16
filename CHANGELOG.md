@@ -4,6 +4,7 @@
 
 ### Fixed
 - **A write sent while `setup()` runs can no longer be overwritten** (`src/index.ts`). Core's `Collection` forwards writes without waiting for `ready()`, and `setup()` created the file outside the write queue. When its `exists()` answered after such a write had landed, the initial `[]` replaced data whose `insert` had already resolved. `setup()` now runs on the write queue, so writes sent during setup wait for the file and share one rewrite.
+- **Types resolve under `node16` and `nodenext`** (`src/index.ts`, `src/encryption.ts`). The declarations imported `./types` without an extension, which those modes cannot follow: with `skipLibCheck` every option type quietly became `any` (`base_dir: 'nope'` type-checked), and without it the package failed to type-check. Relative imports now end in `.js`. `bundler` resolution, the Vite template default, was unaffected.
 
 ### Package
 - **Leaner tarball and encryption bundle** (`package.json`, `src/index.ts`, `src/utils.ts`). `dist/utils.d.ts` no longer ships: no other declaration imports it, and the `exports` map makes it unreachable. `encryption.js` drops `isJsonCodec`, 40 bytes it never calls: bun keeps a shared module's exports in every entry of a multi-entry build, so the helper now lives in the adapter.

@@ -4,8 +4,8 @@
  * On-disk format: `v{version}:{base64(salt || iv || ciphertext+authTag)}`
  */
 
-import type { EncryptedPayload, EncryptionOptions } from './types';
-import { eMsg, encoder, decoder, JSON_CODEC } from './utils';
+import type { EncryptedPayload, EncryptionOptions } from './types.js';
+import { eMsg, encoder, decoder, JSON_CODEC } from './utils.js';
 
 /** Salt length in bytes (128 bits) */
 const SALT_LENGTH = 16;
