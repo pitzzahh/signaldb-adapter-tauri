@@ -612,6 +612,31 @@ test('maxBackups:0 keeps no backups', async () => {
   expect(backups).toEqual([]);
 });
 
+test('Pruning keeps the newest backups from earlier sessions', async () => {
+  const adapter = createAdapter<TestData>('prune-order.json', {
+    security: { createBackups: true, maxBackups: 2 },
+  });
+  await adapter.setup();
+
+  const base = BaseDirectory.AppLocalData;
+  for (const year of ['2021', '2023', '2022']) {
+    mock_file_system.set(
+      `${base}/prune-order.json.backup.${year}-01-01T00-00-00-000Z.x`,
+      new TextEncoder().encode('x')
+    );
+  }
+
+  await adapter.insert([{ id: '1', name: 'x', value: 1 }]);
+
+  const backups = Array.from(mock_file_system.keys())
+    .filter((k) => k.includes('prune-order.json.backup.'))
+    .sort();
+  expect(backups.length).toBe(2);
+  // This write's backup is newer than any seeded one; the 2023 copy survives.
+  expect(backups[0]).toBe(`${base}/prune-order.json.backup.2023-01-01T00-00-00-000Z.x`);
+  expect(backups[1] > backups[0]).toBe(true);
+});
+
 test('replace overwrites stale same-id disk data', async () => {
   const stale: TestData[] = [{ id: '1', name: 'OLD', value: 1 }];
   mock_file_system.set(

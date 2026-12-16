@@ -14,7 +14,7 @@ import {
   rename
 } from '@tauri-apps/plugin-fs';
 import type { SecurityOptions, AdapterOptions } from './types';
-import { eMsg, encoder, decoder, isJsonCodec } from './utils';
+import { eMsg, encoder, decoder, JSON_CODEC } from './utils';
 
 /** Present-but-unreadable file: reads map it to empty, writes refuse it. */
 class CorruptDataError extends Error {
@@ -51,6 +51,11 @@ function defaultDataValidator<T>(data: unknown): data is T[] {
   return Array.isArray(data);
 }
 
+// Not in utils: bun keeps a shared module's exports in every entry that
+// imports it, so encryption.js would ship this unused.
+const isJsonCodec = (fn: unknown): boolean =>
+  typeof fn === 'function' && (fn as any)[JSON_CODEC] === true;
+
 function createBackupFilename(filename: string): string {
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   return `${filename}.backup.${timestamp}.${crypto.randomUUID()}`;
@@ -66,7 +71,8 @@ async function listBackups(
   return entries
     .filter(entry => entry.name.startsWith(prefix))
     .map(entry => entry.name)
-    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+    .sort()
+    .reverse();
 }
 
 /**
@@ -168,7 +174,7 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
       }
 
       const text_content = decoder.decode(contents);
-      if (text_content.length === 0 || !/\S/.test(text_content)) return emptySnapshot();
+      if (!/\S/.test(text_content)) return emptySnapshot();
       if (snapshot?.text === text_content) return snapshot;
 
       let decrypted_data: T[];

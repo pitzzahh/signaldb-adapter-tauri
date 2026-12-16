@@ -6,5 +6,3 @@ export const decoder = new TextDecoder();
 // JSON.parse(JSON.stringify(x)). Symbol.for so the separately bundled
 // encryption entry and the adapter agree on it.
 export const JSON_CODEC = Symbol.for('signaldb-adapter-tauri:json');
-export const isJsonCodec = (fn: unknown): boolean =>
-  typeof fn === 'function' && (fn as any)[JSON_CODEC] === true;

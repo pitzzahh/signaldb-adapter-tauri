@@ -55,6 +55,7 @@
   },
   "files": [
     "dist/**/*",
+    "!dist/utils.d.ts",
     "README.md",
     "LICENSE"
   ],
