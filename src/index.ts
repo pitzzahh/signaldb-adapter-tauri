@@ -63,9 +63,9 @@ function createBackupFilename(filename: string): string {
 
 async function listBackups(
   filename: string,
-  baseDir: BaseDirectory
+  inDir: { baseDir: BaseDirectory }
 ): Promise<string[]> {
-  const entries = await readDir('.', { baseDir });
+  const entries = await readDir('.', inDir);
   const prefix = `${filename}.backup.`;
   // Newest first; ISO timestamps sort lexicographically.
   return entries
@@ -87,6 +87,7 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
   validateFilename(filename);
 
   const base_dir = options?.base_dir || BaseDirectory.AppLocalData;
+  const inDir = { baseDir: base_dir };
   const security: SecurityOptions = {
     enforceEncryption: false,
     allowPlaintextFallback: false,
@@ -137,7 +138,9 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
     indexes: Map<string, Map<string | null, Set<ID>>>;
   };
   let snapshot: Snapshot | null = null;
-  const emptySnapshot = (): Snapshot => ({ text: '', items: [], indexes: new Map() });
+  const snap = (text: string, items: T[], json?: string): Snapshot =>
+    ({ text, items, json, indexes: new Map() });
+  const emptySnapshot = () => snap('', []);
   // Plain stores and createEncryption's pair decode to exactly the JSON
   // round trip, so a write keeps the items it wrote as the snapshot and
   // the next read of the same bytes skips decrypt and parse. Other codecs
@@ -158,7 +161,7 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
     try {
       let contents: Uint8Array;
       try {
-        contents = await readFile(filename, { baseDir: base_dir });
+        contents = await readFile(filename, inDir);
         onRaw?.(contents);
       } catch (error) {
         // Only a missing file reads as empty; I/O errors propagate. The
@@ -168,7 +171,7 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
         if (msg.includes('not found') || msg.includes('no such file')) {
           return emptySnapshot();
         }
-        const stillThere = await exists(filename, { baseDir: base_dir }).catch(() => true);
+        const stillThere = await exists(filename, inDir).catch(() => true);
         if (!stillThere) return emptySnapshot();
         throw error;
       }
@@ -220,12 +223,7 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
         }
       }
 
-      snapshot = {
-        text: text_content,
-        items: decrypted_data,
-        json: options?.decrypt ? undefined : text_content,
-        indexes: new Map(),
-      };
+      snapshot = snap(text_content, decrypted_data, options?.decrypt ? undefined : text_content);
       return snapshot;
     } catch (error) {
       if (error instanceof CorruptDataError) throw error;
@@ -259,11 +257,11 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
     if (security.createBackups && previous) {
       const backup_filename = createBackupFilename(filename);
       try {
-        await writeFile(backup_filename, previous, { baseDir: base_dir });
+        await writeFile(backup_filename, previous, inDir);
         const max = security.maxBackups ?? 5;
         if (knownBackups === null) {
           try {
-            knownBackups = await listBackups(filename, base_dir);
+            knownBackups = await listBackups(filename, inDir);
             if (!knownBackups.includes(backup_filename)) {
               knownBackups.unshift(backup_filename);
             }
@@ -279,7 +277,7 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
           const surviving: string[] = [];
           for (const name of excess) {
             try {
-              await remove(name, { baseDir: base_dir });
+              await remove(name, inDir);
             } catch (removeError) {
               console.warn(`Failed to remove old backup ${name}:`, removeError);
               surviving.push(name);
@@ -307,14 +305,12 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
     const temp_filename = `${filename}.tmp.${crypto.randomUUID()}`;
 
     try {
-      await writeFile(temp_filename, encoder.encode(data_to_save), {
-        baseDir: base_dir
-      });
+      await writeFile(temp_filename, encoder.encode(data_to_save), inDir);
 
       // A proven content mismatch fails closed; a read-back I/O error warns.
       let temp_text: string | null = null;
       try {
-        const temp_contents = await readFile(temp_filename, { baseDir: base_dir });
+        const temp_contents = await readFile(temp_filename, inDir);
         temp_text = decoder.decode(temp_contents);
       } catch (verifyError) {
         console.warn(`Failed to verify temporary file ${temp_filename}:`, verifyError);
@@ -335,12 +331,7 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
       if (jsonCodec) {
         try {
           validate(items, 'Data failed validation');
-          snapshot = {
-            text: data_to_save,
-            items,
-            json: options?.encrypt ? undefined : data_to_save,
-            indexes: new Map(),
-          };
+          snapshot = snap(data_to_save, items, options?.encrypt ? undefined : data_to_save);
         } catch {
           // No snapshot: the next read decodes the file and reports it.
         }
@@ -348,9 +339,9 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
 
     } catch (writeError) {
       try {
-        const tempExists = await exists(temp_filename, { baseDir: base_dir });
+        const tempExists = await exists(temp_filename, inDir);
         if (tempExists) {
-          await remove(temp_filename, { baseDir: base_dir });
+          await remove(temp_filename, inDir);
         }
       } catch (cleanupError) {
         console.warn(`Failed to cleanup temp file after error:`, cleanupError);
@@ -445,15 +436,13 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
       // Queued like a write: core sends writes before setup finishes, and an
       // unqueued create could land '[]' over one that already resolved.
       const init = async () => {
-        if (await exists(filename, { baseDir: base_dir })) return;
+        if (await exists(filename, inDir)) return;
         try {
           const initial_data = options?.encrypt
             ? await options.encrypt([])
             : JSON.stringify([]);
-          await writeFile(filename, encoder.encode(initial_data), {
-            baseDir: base_dir
-          });
-          snapshot = jsonCodec ? { text: initial_data, items: [], json: '[]', indexes: new Map() } : null;
+          await writeFile(filename, encoder.encode(initial_data), inDir);
+          snapshot = jsonCodec ? snap(initial_data, [], '[]') : null;
         } catch (error) {
           throw new Error(`Failed to initialize file ${filename}`, { cause: error });
         }
