@@ -12,6 +12,7 @@
 - **Leaner tarball and encryption bundle** (`package.json`, `src/index.ts`, `src/utils.ts`). `dist/utils.d.ts` no longer ships: no other declaration imports it, and the `exports` map makes it unreachable. `encryption.js` drops `isJsonCodec`, 40 bytes it never calls: bun keeps a shared module's exports in every entry of a multi-entry build, so the helper now lives in the adapter.
 - **`size` script lives in `scripts/size.mjs`** (`package.json`). npm publishes `package.json` with its scripts to every install, and the inline script was 337 of its bytes. Output and the 15 KB budget are unchanged.
 - **Smaller adapter bundle** (`src/index.ts`). Every fs call shares one `{ baseDir }` object and snapshots come from one builder, 162 bytes off `dist/index.js`.
+- **Smaller encryption bundle and declarations** (`src/encryption.ts`). The single-use `deriveKey` wrapper is inlined, 40 bytes off `dist/encryption.js`. The file header was a JSDoc block, so tsc copied it into `encryption.d.ts`, where no editor shows it; as a plain comment it stays in the source and takes 210 bytes off the declarations. The `createEncryption` docs are unchanged.
 
 ### Tests
 - A write sent while `setup()` runs survives the initial file (`test/hardening.test.ts`).

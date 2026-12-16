@@ -1,7 +1,8 @@
-/**
+/*
  * AES-256-GCM encryption for the SignalDB Tauri adapter.
  * Uses Web Crypto API with PBKDF2 key derivation (100k iterations).
  * On-disk format: `v{version}:{base64(salt || iv || ciphertext+authTag)}`
+ * Not a JSDoc block: tsc would copy that into encryption.d.ts.
  */
 
 import type { EncryptedPayload, EncryptionOptions } from './types.js';
@@ -31,28 +32,6 @@ const VERSION_PREFIX = 'v';
 const NativeBase64 = Uint8Array as unknown as {
   fromBase64?: (text: string) => Uint8Array<ArrayBuffer>;
 };
-
-/**
- * Derive an AES-256-GCM key from key material using PBKDF2.
- */
-async function deriveKey(
-  keyMaterial: CryptoKey,
-  salt: BufferSource,
-  iterations: number,
-): Promise<CryptoKey> {
-  return crypto.subtle.deriveKey(
-    {
-      name: 'PBKDF2',
-      salt,
-      iterations,
-      hash: 'SHA-256',
-    },
-    keyMaterial,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt'],
-  );
-}
 
 /**
  * Parse a versioned payload string.
@@ -181,7 +160,13 @@ export function createEncryption(
     if (!key) {
       // Bounds memory if many foreign-salted payloads are decrypted.
       if (derivedKeys.size >= 8) derivedKeys.clear();
-      key = getKeyMaterial(passphrase).then((material) => deriveKey(material, salt, iterations));
+      key = getKeyMaterial(passphrase).then((material) => crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+        material,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt'],
+      ));
       derivedKeys.set(id, key);
       key.catch(() => derivedKeys.delete(id));
     }
