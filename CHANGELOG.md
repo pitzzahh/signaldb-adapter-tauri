@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.1.1]: Setup race fix and leaner package
+
+### Fixed
+- **A write sent while `setup()` runs can no longer be overwritten** (`src/index.ts`). Core's `Collection` forwards writes without waiting for `ready()`, and `setup()` created the file outside the write queue. When its `exists()` answered after such a write had landed, the initial `[]` replaced data whose `insert` had already resolved. `setup()` now runs on the write queue, so writes sent during setup wait for the file and share one rewrite.
+
+### Tests
+- A write sent while `setup()` runs survives the initial file (`test/hardening.test.ts`).
+
 ## [4.1.0]: Faster writes
 
 ### Changed

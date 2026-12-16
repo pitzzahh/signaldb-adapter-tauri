@@ -435,19 +435,26 @@ export function adapter<T extends { id: ID } & Record<string, any>, ID = string>
   };
 
   return createStorageAdapter<T, ID>({
-    async setup() {
-      if (await exists(filename, { baseDir: base_dir })) return;
-      try {
-        const initial_data = options?.encrypt
-          ? await options.encrypt([])
-          : JSON.stringify([]);
-        await writeFile(filename, encoder.encode(initial_data), {
-          baseDir: base_dir
-        });
-        snapshot = jsonCodec ? { text: initial_data, items: [], json: '[]', indexes: new Map() } : null;
-      } catch (error) {
-        throw new Error(`Failed to initialize file ${filename}`, { cause: error });
-      }
+    setup() {
+      // Queued like a write: core sends writes before setup finishes, and an
+      // unqueued create could land '[]' over one that already resolved.
+      const init = async () => {
+        if (await exists(filename, { baseDir: base_dir })) return;
+        try {
+          const initial_data = options?.encrypt
+            ? await options.encrypt([])
+            : JSON.stringify([]);
+          await writeFile(filename, encoder.encode(initial_data), {
+            baseDir: base_dir
+          });
+          snapshot = jsonCodec ? { text: initial_data, items: [], json: '[]', indexes: new Map() } : null;
+        } catch (error) {
+          throw new Error(`Failed to initialize file ${filename}`, { cause: error });
+        }
+      };
+      const pending = writeQueue.then(init, init);
+      writeQueue = pending.catch(() => {});
+      return pending;
     },
     teardown: async () => {},
     async readAll() {

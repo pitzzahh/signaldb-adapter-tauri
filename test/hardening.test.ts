@@ -224,6 +224,28 @@ test('Writes queued behind an in-flight write share the next rewrite', async () 
   expect(temp_writes.length).toBe(2);
 });
 
+test('A write submitted while setup runs is not overwritten by the initial file', async () => {
+  const adapter = createAdapter<TestData>('setup-race.json');
+
+  // Core forwards writes without waiting for setup. Hold setup's exists()
+  // answer (file missing) until the write has had every chance to land.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  mock_exists.mockImplementationOnce(async (filename: string, options?: { baseDir?: BaseDirectory }) => {
+    const found = mock_file_system.has(`${options?.baseDir || BaseDirectory.AppLocalData}/${filename}`);
+    await gate;
+    return found;
+  });
+
+  const setup = adapter.setup();
+  const write = adapter.insert([{ id: 'a', name: 'early', value: 1 }]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  release();
+  await Promise.all([setup, write]);
+
+  expect(await adapter.readAll()).toEqual([{ id: 'a', name: 'early', value: 1 }]);
+});
+
 test('A failing batch rejects every op with the same error', async () => {
   const adapter = createAdapter<TestData>('batch-fail.json', {
     encrypt: async () => { throw new Error('boom'); },
